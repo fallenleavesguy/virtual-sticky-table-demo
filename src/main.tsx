@@ -1,146 +1,156 @@
 import * as React from 'react'
 import { createRoot } from 'react-dom/client'
-import { faker } from '@faker-js/faker'
+import {
+  QueryClient,
+  QueryClientProvider,
+  useInfiniteQuery,
+} from '@tanstack/react-query'
 
-import { useVirtualizer, useWindowVirtualizer } from '@tanstack/react-virtual'
+import { VirtualStickyTable, type Column } from './virtual-sticky-table'
 
 import './index.css'
 
-const randomNumber = (min: number, max: number) =>
-  faker.number.int({ min, max })
+// ---- 固定的字段名（行） ----
+const FIELD_NAMES = [
+  '营业总收入',
+  '营业收入',
+  '营业总成本',
+  '营业成本',
+  '税金及附加',
+  '销售费用',
+  '管理费用',
+  '研发费用',
+  '财务费用',
+  '利息费用',
+  '利息收入',
+  '其他收益',
+  '投资收益',
+  '公允价值变动收益',
+  '信用减值损失',
+  '资产减值损失',
+  '资产处置收益',
+  '营业利润',
+  '营业外收入',
+  '营业外支出',
+  '利润总额',
+  '所得税费用',
+  '净利润',
+  '归属于母公司所有者的净利润',
+  '少数股东损益',
+  '基本每股收益',
+  '稀释每股收益',
+]
 
-interface Column {
-  key: string
-  name: string
-  width: number
+// ---- 模拟服务器返回的日期数据 ----
+const COLS_PER_PAGE = 10
+const MAX_PAGES = 50
+
+interface PageData {
+  dates: string[]
+  values: Record<string, number[]> // fieldName -> values for each date
+  nextCursor: number | null
 }
 
-function GridVirtualizerDynamic({
-  columns,
-  data,
-}: {
-  data: Array<Array<string>>
-  columns: Array<Column>
-}) {
-  const parentRef = React.useRef<HTMLDivElement | null>(null)
+function generateDateStr(index: number): string {
+  // 从 2024-12-31 开始往前推
+  const base = new Date(2024, 11, 31) // 2024-12-31
+  base.setMonth(base.getMonth() - index)
+  return `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, '0')}-${String(base.getDate()).padStart(2, '0')}`
+}
 
-  const parentOffsetRef = React.useRef(0)
+async function fetchDatePage({ pageParam = 0 }): Promise<PageData> {
+  // 模拟网络延迟
+  await new Promise((r) => setTimeout(r, 500))
 
-  React.useLayoutEffect(() => {
-    parentOffsetRef.current = parentRef.current?.offsetTop ?? 0
-  }, [])
-
-  const getColumnWidth = (index: number) => columns[index].width
-
-  const virtualizer = useWindowVirtualizer({
-    count: data.length,
-    estimateSize: () => 350,
-    overscan: 5,
-    scrollMargin: parentOffsetRef.current,
-  })
-
-  const columnVirtualizer = useVirtualizer({
-    horizontal: true,
-    count: columns.length,
-    getScrollElement: () => parentRef.current,
-    estimateSize: getColumnWidth,
-    overscan: 5,
-  })
-  const columnItems = columnVirtualizer.getVirtualItems()
-  const [before, after] =
-    columnItems.length > 0
-      ? [
-          columnItems[0].start,
-          columnVirtualizer.getTotalSize() -
-            columnItems[columnItems.length - 1].end,
-        ]
-      : [0, 0]
-
-  return (
-    <div
-      ref={parentRef}
-      style={{ overflowY: 'auto', border: '1px solid #c8c8c8' }}
-    >
-      <div
-        style={{
-          height: virtualizer.getTotalSize(),
-          position: 'relative',
-        }}
-      >
-        {virtualizer.getVirtualItems().map((row) => {
-          return (
-            <div
-              key={row.key}
-              data-index={row.index}
-              ref={virtualizer.measureElement}
-              style={{
-                position: 'absolute',
-                top: 0,
-                left: 0,
-                transform: `translateY(${
-                  row.start - virtualizer.options.scrollMargin
-                }px)`,
-                display: 'flex',
-              }}
-            >
-              <div style={{ width: `${before}px` }} />
-              {columnItems.map((column) => {
-                return (
-                  <div
-                    key={column.key}
-                    style={{
-                      minHeight: row.index === 0 ? 50 : row.size,
-                      width: getColumnWidth(column.index),
-                      borderBottom: '1px solid #c8c8c8',
-                      borderRight: '1px solid #c8c8c8',
-                      padding: '7px 12px',
-                    }}
-                  >
-                    {row.index === 0 ? (
-                      <div>{columns[column.index].name}</div>
-                    ) : (
-                      <div>{data[row.index][column.index]}</div>
-                    )}
-                  </div>
-                )
-              })}
-              <div style={{ width: `${after}px` }} />
-            </div>
-          )
-        })}
-      </div>
-    </div>
+  const startIndex = pageParam * COLS_PER_PAGE
+  const dates = Array.from({ length: COLS_PER_PAGE }, (_, i) =>
+    generateDateStr(startIndex + i),
   )
-}
 
-const generateColumns = (count: number) => {
-  return new Array(count).fill(0).map((_, i) => {
-    const key: string = i.toString()
-    return {
-      key,
-      name: `Column ${i}`,
-      width: randomNumber(75, 300),
-    }
+  const values: Record<string, number[]> = {}
+  FIELD_NAMES.forEach((fieldName) => {
+    values[fieldName] = dates.map(
+      () => Math.round((Math.random() * 10000 + 1000) * 100) / 100,
+    )
   })
+
+  return {
+    dates,
+    values,
+    nextCursor: pageParam + 1 < MAX_PAGES ? pageParam + 1 : null,
+  }
 }
 
-const generateData = (columns: Array<Column>, count = 50) => {
-  return new Array(count).fill(0).map((_, rowIndex) =>
-    columns.reduce<Array<string>>((acc, _curr, colIndex) => {
-      // simulate dynamic size cells
-      const val = faker.lorem.lines(((rowIndex + colIndex) % 10) + 1)
-
-      acc.push(val)
-
-      return acc
-    }, []),
-  )
-}
+// ---- QueryClient ----
+const queryClient = new QueryClient()
 
 function App() {
-  const columns = generateColumns(30)
-  const data = generateData(columns, 20)
-  return <GridVirtualizerDynamic columns={columns} data={data} />
+  const {
+    data,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery({
+    queryKey: ['dateColumns'],
+    queryFn: fetchDatePage,
+    initialPageParam: 0,
+    getNextPageParam: (lastPage) => lastPage.nextCursor,
+  })
+
+  // 把所有分页数据展平为 columns + data
+  const { columns, tableData } = React.useMemo(() => {
+    if (!data) return { columns: [] as Column[], tableData: [] as Record<string, any>[] }
+
+    // 所有日期（列）
+    const allDates = data.pages.flatMap((p) => p.dates)
+
+    // 第一列固定为字段名
+    const cols: Column[] = [
+      { dataKey: '__field_name__', name: '项目', width: 180 },
+      ...allDates.map((date) => ({
+        dataKey: date,
+        name: date,
+        width: 110,
+      })),
+    ]
+
+    // 每一行 = 一个字段
+    const rows: Record<string, any>[] = FIELD_NAMES.map((fieldName) => {
+      const row: Record<string, any> = { __field_name__: fieldName }
+      let globalColIndex = 0
+      data.pages.forEach((page) => {
+        page.dates.forEach((date, dateIndex) => {
+          row[date] = page.values[fieldName]?.[dateIndex]?.toLocaleString() ?? ''
+          globalColIndex++
+        })
+      })
+      return row
+    })
+
+    return { columns: cols, tableData: rows }
+  }, [data])
+
+  const fetchMoreColumns = React.useCallback(() => {
+    if (isFetchingNextPage) return Promise.resolve()
+    return fetchNextPage().then(() => {})
+  }, [fetchNextPage, isFetchingNextPage])
+
+  return (
+    <div>
+      <div style={{ padding: '8px 0', fontSize: 13, color: '#666' }}>
+        行: {FIELD_NAMES.length} (固定字段) | 列: {columns.length} (日期)
+        {isFetchingNextPage && ' | 加载中...'}
+      </div>
+      <VirtualStickyTable
+        columns={columns}
+        data={tableData}
+        hasNextRowPage={false}
+        fetchMoreRows={() => Promise.resolve()}
+        hasNextColumnPage={!!hasNextPage}
+        fetchMoreColumns={fetchMoreColumns}
+      />
+    </div>
+  )
 }
 
 const container = document.getElementById('root')!
@@ -149,6 +159,8 @@ const { StrictMode } = React
 
 root.render(
   <StrictMode>
-    <App />
+    <QueryClientProvider client={queryClient}>
+      <App />
+    </QueryClientProvider>
   </StrictMode>,
 )
