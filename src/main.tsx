@@ -10,6 +10,13 @@ import { VirtualStickyTable, type Column } from './virtual-sticky-table'
 
 import './index.css'
 
+// ---- 固定第一列配置 ----
+const FIXED_FIRST_COLUMN: Column = {
+  dataKey: '__field_name__',
+  name: '项目',
+  width: 80,
+}
+
 // ---- 固定的字段名（行） ----
 const FIELD_NAMES = [
   '营业总收入',
@@ -106,7 +113,7 @@ function App() {
 
     // 第一列固定为字段名
     const cols: Column[] = [
-      { dataKey: '__field_name__', name: '项目', width: 180 },
+      FIXED_FIRST_COLUMN,
       ...allDates.map((date) => ({
         dataKey: date,
         name: date,

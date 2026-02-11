@@ -103,7 +103,7 @@ export function VirtualStickyTable({
   return (
     <div
       ref={parentRef}
-      style={{ overflow: 'auto', border: '1px solid #c8c8c8', height: 500 }}
+      style={{ overflow: 'auto', height: 500 }}
     >
       <div
         style={{
